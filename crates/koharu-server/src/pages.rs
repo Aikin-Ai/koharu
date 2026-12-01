@@ -2,7 +2,7 @@
 //!
 //! - `POST /pages` — multipart: create pages from uploaded image files.
 //!   Field `replace` (`"true"`) clears the project's existing pages first.
-//!   Field `file` (repeatable; `files` accepted as an alias) carries images.
+//!   Field `file` (repeatable) carries images.
 //!   Each image becomes a page whose size is the image's and whose background
 //!   is the imported file, exactly like the desktop app's import.
 
@@ -67,7 +67,7 @@ pub async fn create_pages(
                     .map_err(|error| ApiError::bad_request(format!("invalid `replace`: {error}")))?;
                 replace = value.eq_ignore_ascii_case("true");
             }
-            Some("file") | Some("files") => {
+            Some("file") => {
                 let bytes = field
                     .bytes()
                     .await

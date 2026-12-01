@@ -22,7 +22,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::StatusCode,
-    routing::{delete, get, post, put},
+    routing::{get, post, put},
 };
 use tower_http::cors::CorsLayer;
 
@@ -63,28 +63,17 @@ pub fn router(state: Arc<AppState>) -> Router {
                     put(projects::put_current_project).delete(projects::delete_current_project),
                 )
                 .route("/projects/current/export", post(export::export_current_project))
-                .route("/projects/{id}", delete(projects::delete_project))
                 .route("/pages", post(pages::create_pages))
                 .route("/pipelines", post(pipelines::start_pipeline))
                 .route(
                     "/operations",
                     get(operations::list_operations),
                 )
-                .route(
-                    "/operations/{id}",
-                    get(operations::get_operation).delete(operations::cancel_operation),
-                )
-                .route(
-                    "/llm/current",
-                    get(llm::get_current_llm)
-                        .put(llm::put_current_llm)
-                        .delete(llm::delete_current_llm),
-                )
+                .route("/llm/current", get(llm::get_current_llm).put(llm::put_current_llm))
                 .route(
                     "/config/providers/{provider_id}/secret",
                     put(config_routes::put_provider_secret),
-                )
-                .route("/config/providers", get(config_routes::list_providers)),
+                ),
         )
         .layer(CorsLayer::very_permissive())
         .layer(DefaultBodyLimit::max(MAX_BODY_SIZE))

@@ -1,18 +1,13 @@
 //! Operation registry endpoints. Pipeline runs are tracked here so clients
 //! can poll `GET /operations` while a run is in flight; the operation id is
-//! the pipeline's own run id, and cancellation stops every run — the way the
-//! desktop app's stop button does.
+//! the pipeline's own run id.
 
 use std::collections::HashMap;
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::State};
 use serde::Serialize;
 
-use crate::{ApiError, ApiResult, AppState};
+use crate::{ApiResult, AppState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,10 +88,6 @@ impl OperationRegistry {
         operations.sort_by(|left, right| left.id.cmp(&right.id));
         operations
     }
-
-    pub fn get(&self, id: &str) -> Option<Operation> {
-        self.operations.lock().get(id).cloned()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -108,31 +99,4 @@ pub async fn list_operations(
     Ok(Json(ListOperationsResponse {
         operations: app.operations.list(),
     }))
-}
-
-// ---------------------------------------------------------------------------
-// GET /operations/{id}
-// ---------------------------------------------------------------------------
-pub async fn get_operation(
-    State(app): State<std::sync::Arc<AppState>>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<Operation>> {
-    app.operations
-        .get(&id)
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found(format!("operation {id} is not known")))
-}
-
-// ---------------------------------------------------------------------------
-// DELETE /operations/{id} — stop every run
-// ---------------------------------------------------------------------------
-pub async fn cancel_operation(
-    State(app): State<std::sync::Arc<AppState>>,
-    Path(id): Path<String>,
-) -> ApiResult<StatusCode> {
-    if app.operations.get(&id).is_none() {
-        return Err(ApiError::not_found(format!("operation {id} is not known")));
-    }
-    app.pipeline.stop();
-    Ok(StatusCode::NO_CONTENT)
 }
