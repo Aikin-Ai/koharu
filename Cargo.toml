@@ -46,7 +46,8 @@ alphanumeric-sort = "1.5.8"
 anyhow = "1.0.104"
 arboard = "3.7.0"
 atomicwrites = "0.4.4"
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["multipart"] }
+tower-http = { version = "0.6", features = ["cors"] }
 backon = { version = "1.6.0", default-features = false, features = ["std", "tokio-sleep"] }
 base64 = "0.23.1"
 bindgen = { version = "0.73.2", default-features = false, features = ["logging", "runtime"] }
