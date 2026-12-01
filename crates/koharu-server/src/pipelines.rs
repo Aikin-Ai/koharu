@@ -1,11 +1,10 @@
 //! `POST /pipelines` — start a translation run as a background operation.
 //!
-//! The browser extension sends engine ids from older Koharu releases (model
-//! names per step). These map onto the current four pipeline stages:
-//! detection, recognition, inpainting, and translation. Model names supported
-//! by the current configuration also select that stage's model; retired
-//! detector, OCR, inpainting, and renderer names map to their stage (or are
-//! dropped) without changing models.
+//! The browser extension sends the engine ids chosen in its popup. These map
+//! onto the current four pipeline stages: detection, recognition, inpainting,
+//! and translation. Rendering happens at export time, so renderer, mask, and
+//! upscaler ids are not stages; unrecognized ids are logged and ignored, and
+//! an empty `steps` list runs every stage.
 
 use std::sync::Arc;
 
@@ -28,7 +27,7 @@ use crate::{
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartPipelineRequest {
-    /// Engine ids to run; unknown legacy ids map to their stage.
+    /// Engine ids to run; unrecognized ids are ignored.
     #[serde(default)]
     pub steps: Vec<String>,
     /// `None` runs the whole project, `Some` restricts to those pages.
@@ -62,23 +61,10 @@ fn map_engine(engine: &str) -> Option<EngineMapping> {
         inpainter: None,
     });
     match engine.trim().to_lowercase().as_str() {
-        // Detection engines: the current layout model covers panels,
-        // lettering, and speech bubbles in one pass.
-        "detection"
-        | "koharu-layout-highres"
-        | "koharu-layout-rfdetr-seg-2xl"
-        | "comic-text-bubble-detector"
-        | "comic-text-detector"
-        | "comic-text-detector-seg"
-        | "speech-bubble-segmentation"
-        | "speech-bubble-yolo11n"
-        | "speech-bubble-yolov8m"
-        | "comic-layout-yolo26s"
-        | "pp-doclayout-v3"
-        | "anime-text" => stage(Stage::Detect),
-        // Recognition engines. PaddleOCR VL is retired: its id selects the
-        // stage without changing the model.
-        "ocr" => stage(Stage::Recognize),
+        // Detection: the current layout model covers panels, lettering, and
+        // bubbles in one pass.
+        "koharu-layout-highres" => stage(Stage::Detect),
+        // Recognition engines.
         "manga-ocr" => Some(EngineMapping {
             stage: Stage::Recognize,
             recognizer: Some(Recognizer::MangaOcrAr),
@@ -94,36 +80,24 @@ fn map_engine(engine: &str) -> Option<EngineMapping> {
             recognizer: Some(Recognizer::HayaiOcr),
             inpainter: None,
         }),
-        "paddleocr-vl-1.6" | "paddle-ocr-vl-1.6" | "paddle-ocr-vl" | "pp-ocr-v6" => {
-            stage(Stage::Recognize)
-        }
-        // Translation engines.
-        "llm" | "translation" => stage(Stage::Translate),
-        // Inpainting engines. AOT, FLUX.2 Klein, and Rorem are retired:
-        // their ids select the stage without changing the model.
-        "inpainting" => stage(Stage::Inpaint),
-        "lama" | "laama" | "lama-manga" | "aot-inpainting" | "aot-inpainting-manga" => {
-            Some(EngineMapping {
-                stage: Stage::Inpaint,
-                recognizer: None,
-                inpainter: Some(Inpainter::Lama),
-            })
-        }
-        "flux2-klein" | "flux3-klein" => Some(EngineMapping {
+        // Translation.
+        "llm" => stage(Stage::Translate),
+        // Inpainting engines.
+        "lama" => Some(EngineMapping {
+            stage: Stage::Inpaint,
+            recognizer: None,
+            inpainter: Some(Inpainter::Lama),
+        }),
+        "flux3-klein" => Some(EngineMapping {
             stage: Stage::Inpaint,
             recognizer: None,
             inpainter: Some(Inpainter::Flux3Klein),
         }),
-        "qwen-image" | "qwen-image-2.1-turbo" => Some(EngineMapping {
+        "qwen-image" => Some(EngineMapping {
             stage: Stage::Inpaint,
             recognizer: None,
             inpainter: Some(Inpainter::QwenImage),
         }),
-        "rorem-mixed" => stage(Stage::Inpaint),
-        // Renderers, font detection, masks, and upscalers are no longer
-        // pipeline stages; the renderer runs at export time.
-        "koharu-renderer" | "renderer" | "yuzumarker-font-detection" | "manga-text-mask"
-        | "upscale" | "esrgan" | "real-esrgan" | "bootstrap" => None,
         unknown => {
             tracing::warn!(engine = unknown, "unrecognized pipeline step ignored");
             None
@@ -352,34 +326,20 @@ mod tests {
     }
 
     #[test]
-    fn legacy_ids_still_map_and_empty_steps_run_all_stages() {
+    fn unknown_ids_are_ignored_and_empty_steps_run_all_stages() {
         let steps = vec![
-            "lama-manga".to_owned(),
             "comic-text-bubble-detector".to_owned(),
-            "flux2-klein".to_owned(),
             "paddleocr-vl-1.6".to_owned(),
+            "koharu-renderer".to_owned(),
         ];
         let (stages, recognizer, inpainter) = stages_from_steps(&steps);
-        assert!(stages.contains(&Stage::Detect));
-        assert!(stages.contains(&Stage::Recognize));
-        assert!(stages.contains(&Stage::Inpaint));
-        assert_eq!(recognizer, None); // retired OCR id keeps the configured model
-        assert_eq!(inpainter, Some(Inpainter::Flux3Klein)); // retired FLUX.2 maps to its successor
+        assert_eq!(stages, STAGES.to_vec()); // all ignored -> default stages
+        assert_eq!(recognizer, None);
+        assert_eq!(inpainter, None);
 
         let (stages, recognizer, inpainter) = stages_from_steps(&[]);
         assert_eq!(stages, STAGES.to_vec());
         assert_eq!(recognizer, None);
         assert_eq!(inpainter, None);
-    }
-
-    #[test]
-    fn renderer_and_upscale_ids_are_dropped() {
-        let steps = vec![
-            "koharu-renderer".to_owned(),
-            "yuzumarker-font-detection".to_owned(),
-            "real-esrgan".to_owned(),
-        ];
-        let (stages, _, _) = stages_from_steps(&steps);
-        assert_eq!(stages, STAGES.to_vec()); // all dropped -> default stages
     }
 }

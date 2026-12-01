@@ -5,16 +5,11 @@
 //!   it); the entry is named by the vendor id, exactly as the desktop
 //!   application names it. Body `{ "baseUrl": ... }` overrides the provider
 //!   endpoint in the `[providers]` config section.
-//! - `GET /config/providers` — enumeration for clients that list ids.
 
-use axum::{
-    Json,
-    extract::Path,
-    http::StatusCode,
-};
+use axum::{Json, extract::Path, http::StatusCode};
 use koharu_config::secrets::SecretString;
 use koharu_llm::{Endpoint, VENDORS};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use url::Url;
 
 use crate::{ApiError, ApiResult};
@@ -69,36 +64,4 @@ pub async fn put_provider_secret(
         .map_err(|error| ApiError::internal(error))?;
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-// ---------------------------------------------------------------------------
-// GET /config/providers
-// ---------------------------------------------------------------------------
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderSummary {
-    id: String,
-    name: String,
-    supports_base_url: bool,
-    has_api_key: bool,
-}
-
-pub async fn list_providers() -> ApiResult<Json<Vec<ProviderSummary>>> {
-    let providers = tokio::task::spawn_blocking(|| -> anyhow::Result<Vec<ProviderSummary>> {
-        VENDORS
-            .iter()
-            .map(|&vendor| {
-                Ok(ProviderSummary {
-                    id: vendor.to_owned(),
-                    name: vendor.to_owned(),
-                    supports_base_url: true,
-                    has_api_key: koharu_config::secrets::get(vendor)?.is_some(),
-                })
-            })
-            .collect()
-    })
-    .await
-    .map_err(|error| ApiError::internal(anyhow::anyhow!(error)))?
-    .map_err(|error| ApiError::internal(error))?;
-    Ok(Json(providers))
 }

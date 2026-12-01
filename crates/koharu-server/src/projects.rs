@@ -10,7 +10,7 @@ use std::{path::PathBuf, time::UNIX_EPOCH};
 use anyhow::Context as _;
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::State,
     http::StatusCode,
 };
 use koharu_scene::{EXTENSION, Meta, Session};
@@ -174,20 +174,7 @@ impl ProjectLibrary {
         })
     }
 
-    pub async fn delete(&self, id: &str) -> ApiResult<()> {
-        let path = self.path_of(id);
-        if !path.is_file() {
-            return Err(ApiError::not_found(format!("project {id:?} does not exist")));
-        }
-        tokio::task::spawn_blocking(move || {
-            Session::remove(&path)
-                .with_context(|| format!("failed to delete {}", path.display()))
-                .map_err(|error| anyhow::anyhow!(error))
-        })
-        .await
-        .map_err(|error| ApiError::internal(anyhow::anyhow!(error)))?
-        .map_err(|error| ApiError::internal(error))
-    }
+
 }
 
 /// Project names are file stems: reject anything unsafe on Windows.
@@ -283,23 +270,6 @@ pub async fn delete_current_project(
         app.pipeline.close(project.session.lock().id());
         tracing::info!(name = %project.name, "closed project");
     }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-// ---------------------------------------------------------------------------
-// DELETE /projects/{id} — delete a managed project
-// ---------------------------------------------------------------------------
-pub async fn delete_project(
-    State(app): State<std::sync::Arc<AppState>>,
-    Path(id): Path<String>,
-) -> ApiResult<StatusCode> {
-    let id = validate_project_name(&id)?;
-    if app.current.lock().await.as_ref().is_some_and(|project| project.name == id) {
-        return Err(ApiError::bad_request(format!(
-            "project {id:?} is currently open; close it before deleting"
-        )));
-    }
-    app.library.delete(&id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
