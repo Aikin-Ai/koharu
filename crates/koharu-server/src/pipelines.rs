@@ -9,20 +9,13 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use axum::{
-    Json,
-    extract::State,
-};
-use koharu_pipeline::{
-    Event, Inpainter, Outcome, Recognizer, Request, Stage, Target,
-};
+use axum::{Json, extract::State};
+use koharu_pipeline::{Detector, Event, Inpainter, Outcome, Recognizer, Request, Stage, Target};
 use koharu_scene::{LanguageIdentifier, PageId};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::{
-    ApiError, ApiResult, AppState, operations::OperationStatus,
-};
+use crate::{ApiError, ApiResult, AppState, operations::OperationStatus};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,82 +39,86 @@ pub struct StartPipelineResponse {
 }
 
 /// The stages in each page's execution order.
-const STAGES: [Stage; 4] = [Stage::Detect, Stage::Recognize, Stage::Inpaint, Stage::Translate];
+const STAGES: [Stage; 4] = [
+    Stage::Detect,
+    Stage::Recognize,
+    Stage::Inpaint,
+    Stage::Translate,
+];
 
-struct EngineMapping {
-    stage: Stage,
+/// The models an engine id selects, alongside the stage it names.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Engines {
+    detector: Option<Detector>,
     recognizer: Option<Recognizer>,
     inpainter: Option<Inpainter>,
 }
 
-fn map_engine(engine: &str) -> Option<EngineMapping> {
-    let stage = |stage: Stage| Some(EngineMapping {
-        stage,
-        recognizer: None,
-        inpainter: None,
-    });
-    match engine.trim().to_lowercase().as_str() {
-        // Detection: the current layout model covers panels, lettering, and
-        // bubbles in one pass.
-        "koharu-layout-highres" => stage(Stage::Detect),
-        // Recognition engines.
-        "manga-ocr" => Some(EngineMapping {
-            stage: Stage::Recognize,
-            recognizer: Some(Recognizer::MangaOcrAr),
-            inpainter: None,
-        }),
-        "baberu-ocr" => Some(EngineMapping {
-            stage: Stage::Recognize,
-            recognizer: Some(Recognizer::BaberuOcr),
-            inpainter: None,
-        }),
-        "hayai-ocr" => Some(EngineMapping {
-            stage: Stage::Recognize,
-            recognizer: Some(Recognizer::HayaiOcr),
-            inpainter: None,
-        }),
-        // Translation.
-        "llm" => stage(Stage::Translate),
-        // Inpainting engines.
-        "lama" => Some(EngineMapping {
-            stage: Stage::Inpaint,
-            recognizer: None,
-            inpainter: Some(Inpainter::Lama),
-        }),
-        "flux3-klein" => Some(EngineMapping {
-            stage: Stage::Inpaint,
-            recognizer: None,
-            inpainter: Some(Inpainter::Flux3Klein),
-        }),
-        "qwen-image" => Some(EngineMapping {
-            stage: Stage::Inpaint,
-            recognizer: None,
-            inpainter: Some(Inpainter::QwenImage),
-        }),
-        unknown => {
-            tracing::warn!(engine = unknown, "unrecognized pipeline step ignored");
-            None
-        }
+/// An engine id is what that stage's `[pipeline]` section names the model
+/// with, so a model upstream adds or drops needs no change here; `llm` names
+/// the translation stage alone, whose model `/llm/current` selects.
+fn map_engine(engine: &str) -> Option<(Stage, Engines)> {
+    let id = engine.trim().to_lowercase();
+    if id == "llm" {
+        return Some((Stage::Translate, Engines::default()));
     }
+    let named = serde_json::Value::String(id.clone());
+    let found = serde_json::from_value::<Detector>(named.clone())
+        .ok()
+        .map(|model| {
+            (
+                Stage::Detect,
+                Engines {
+                    detector: Some(model),
+                    ..Default::default()
+                },
+            )
+        })
+        .or_else(|| {
+            serde_json::from_value::<Recognizer>(named.clone())
+                .ok()
+                .map(|model| {
+                    (
+                        Stage::Recognize,
+                        Engines {
+                            recognizer: Some(model),
+                            ..Default::default()
+                        },
+                    )
+                })
+        })
+        .or_else(|| {
+            serde_json::from_value::<Inpainter>(named)
+                .ok()
+                .map(|model| {
+                    (
+                        Stage::Inpaint,
+                        Engines {
+                            inpainter: Some(model),
+                            ..Default::default()
+                        },
+                    )
+                })
+        });
+    found.or_else(|| {
+        tracing::warn!(engine = id, "unrecognized pipeline step ignored");
+        None
+    })
 }
 
-fn stages_from_steps(steps: &[String]) -> (Vec<Stage>, Option<Recognizer>, Option<Inpainter>) {
+fn stages_from_steps(steps: &[String]) -> (Vec<Stage>, Engines) {
     let mut stages = Vec::new();
-    let mut recognizer = None;
-    let mut inpainter = None;
+    let mut engines = Engines::default();
     for step in steps {
-        let Some(mapping) = map_engine(step) else {
+        let Some((stage, chosen)) = map_engine(step) else {
             continue;
         };
-        if !stages.contains(&mapping.stage) {
-            stages.push(mapping.stage);
+        if !stages.contains(&stage) {
+            stages.push(stage);
         }
-        if mapping.recognizer.is_some() {
-            recognizer = mapping.recognizer;
-        }
-        if mapping.inpainter.is_some() {
-            inpainter = mapping.inpainter;
-        }
+        engines.detector = chosen.detector.or(engines.detector);
+        engines.recognizer = chosen.recognizer.or(engines.recognizer);
+        engines.inpainter = chosen.inpainter.or(engines.inpainter);
     }
     if stages.is_empty() {
         stages = STAGES.to_vec();
@@ -131,7 +128,7 @@ fn stages_from_steps(steps: &[String]) -> (Vec<Stage>, Option<Recognizer>, Optio
         .into_iter()
         .filter(|stage| stages.contains(stage))
         .collect::<Vec<_>>();
-    (ordered, recognizer, inpainter)
+    (ordered, engines)
 }
 
 /// Apply the request's configuration overrides to the live pipeline
@@ -140,17 +137,15 @@ fn stages_from_steps(steps: &[String]) -> (Vec<Stage>, Option<Recognizer>, Optio
 async fn apply_overrides(
     app: &Arc<AppState>,
     request: &StartPipelineRequest,
-    recognizer: Option<Recognizer>,
-    inpainter: Option<Inpainter>,
+    engines: Engines,
 ) -> ApiResult<()> {
-    let target = match &request.target_language {
-        Some(tag) => Some(
-            tag
-                .parse::<LanguageIdentifier>()
-                .map_err(|_| ApiError::bad_request(format!("unsupported target language {tag:?}")))?,
-        ),
-        None => None,
-    };
+    let target =
+        match &request.target_language {
+            Some(tag) => Some(tag.parse::<LanguageIdentifier>().map_err(|_| {
+                ApiError::bad_request(format!("unsupported target language {tag:?}"))
+            })?),
+            None => None,
+        };
     let instructions = request
         .system_prompt
         .as_deref()
@@ -168,10 +163,13 @@ async fn apply_overrides(
         if let Some(target) = target {
             config.translator.target = target;
         }
-        if let Some(model) = recognizer {
+        if let Some(model) = engines.detector {
+            config.detector.model = model;
+        }
+        if let Some(model) = engines.recognizer {
             config.recognizer.model = model;
         }
-        if let Some(model) = inpainter {
+        if let Some(model) = engines.inpainter {
             config.inpainter.model = model;
         }
         serde_json::from_str(&serde_json::to_string(&config).unwrap_or_default())
@@ -190,8 +188,8 @@ pub async fn start_pipeline(
     State(app): State<Arc<AppState>>,
     Json(request): Json<StartPipelineRequest>,
 ) -> ApiResult<Json<StartPipelineResponse>> {
-    let (stages, recognizer, inpainter) = stages_from_steps(&request.steps);
-    apply_overrides(&app, &request, recognizer, inpainter).await?;
+    let (stages, engines) = stages_from_steps(&request.steps);
+    apply_overrides(&app, &request, engines).await?;
 
     let session = {
         let current = app.current.lock().await;
@@ -211,7 +209,14 @@ pub async fn start_pipeline(
     let events = app.pipeline.events();
     let run = app
         .pipeline
-        .run(session, Request { target, stages: stages.iter().copied().collect(), config: None })
+        .run(
+            session,
+            Request {
+                target,
+                stages: stages.iter().copied().collect(),
+                config: None,
+            },
+        )
         .map_err(|error| ApiError::internal(anyhow::anyhow!(error)))?;
     let operation_id = run.0.to_string();
     app.operations.register(operation_id.clone(), "pipeline");
@@ -244,16 +249,23 @@ async fn track_run(
                 }
                 Event::Finished { run: other, .. } if other == run => {
                     let (completed, total) = app.operations.progress_snapshot(&id);
-                    app.operations.set_progress(&id, completed.saturating_add(1), total);
+                    app.operations
+                        .set_progress(&id, completed.saturating_add(1), total);
                 }
                 Event::Failed { run: other, .. } if other == run => {
                     failures += 1;
                     let (completed, total) = app.operations.progress_snapshot(&id);
-                    app.operations.set_progress(&id, completed.saturating_add(1), total);
+                    app.operations
+                        .set_progress(&id, completed.saturating_add(1), total);
                 }
-                Event::Ended { run: other, outcome } if other == run => {
+                Event::Ended {
+                    run: other,
+                    outcome,
+                } if other == run => {
                     let (status, error) = match outcome {
-                        Outcome::Done if failures > 0 => (OperationStatus::CompletedWithErrors, None),
+                        Outcome::Done if failures > 0 => {
+                            (OperationStatus::CompletedWithErrors, None)
+                        }
                         Outcome::Done => (OperationStatus::Completed, None),
                         Outcome::Stopped => (OperationStatus::Cancelled, None),
                         Outcome::Failed { reason, .. } => (OperationStatus::Failed, Some(reason)),
@@ -277,17 +289,18 @@ async fn track_run(
                 });
                 let completed = history
                     .iter()
-                    .filter(|event| {
-                        matches!(event, Event::Finished { .. } | Event::Failed { .. })
-                    })
+                    .filter(|event| matches!(event, Event::Finished { .. } | Event::Failed { .. }))
                     .count();
                 if let Some(total) = total {
                     app.operations.set_progress(&id, completed, total);
                 }
             }
             Err(broadcast::error::RecvError::Closed) => {
-                app.operations
-                    .finish(&id, OperationStatus::Failed, Some("the pipeline ended".to_owned()));
+                app.operations.finish(
+                    &id,
+                    OperationStatus::Failed,
+                    Some("the pipeline ended".to_owned()),
+                );
                 return;
             }
         }
@@ -300,29 +313,30 @@ mod tests {
 
     #[test]
     fn maps_current_model_ids_to_stages_and_models() {
-        let steps: Vec<String> = [
-            "koharu-layout-highres",
-            "hayai-ocr",
-            "llm",
-            "qwen-image",
-        ]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
-        let (stages, recognizer, inpainter) = stages_from_steps(&steps);
+        let steps: Vec<String> = ["koharu-layout-highres", "hayai-ocr", "llm", "qwen-image"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let (stages, engines) = stages_from_steps(&steps);
         assert_eq!(stages, STAGES.to_vec());
-        assert_eq!(recognizer, Some(Recognizer::HayaiOcr));
-        assert_eq!(inpainter, Some(Inpainter::QwenImage));
+        assert_eq!(engines.detector, Some(Detector::KoharuLayoutHighres));
+        assert_eq!(engines.recognizer, Some(Recognizer::HayaiOcr));
+        assert_eq!(engines.inpainter, Some(Inpainter::QwenImage));
     }
 
     #[test]
-    fn maps_lama_and_manga_ocr() {
-        let steps = vec!["lama".to_owned(), "manga-ocr".to_owned()];
-        let (stages, recognizer, inpainter) = stages_from_steps(&steps);
+    fn maps_the_models_upstream_added() {
+        let (stages, engines) = stages_from_steps(&["manga-ocr-ar".to_owned(), "lama".to_owned()]);
         assert!(stages.contains(&Stage::Recognize));
         assert!(stages.contains(&Stage::Inpaint));
-        assert_eq!(recognizer, Some(Recognizer::MangaOcrAr));
-        assert_eq!(inpainter, Some(Inpainter::Lama));
+        assert_eq!(engines.recognizer, Some(Recognizer::MangaOcrAr));
+        assert_eq!(engines.inpainter, Some(Inpainter::Lama));
+
+        let (_, engines) = stages_from_steps(&["qwen-image-uncensored".to_owned()]);
+        assert_eq!(engines.inpainter, Some(Inpainter::QwenImageUncensored));
+
+        let (_, engines) = stages_from_steps(&["ideogram-4.6".to_owned()]);
+        assert_eq!(engines.inpainter, Some(Inpainter::Ideogram46));
     }
 
     #[test]
@@ -332,14 +346,12 @@ mod tests {
             "paddleocr-vl-1.6".to_owned(),
             "koharu-renderer".to_owned(),
         ];
-        let (stages, recognizer, inpainter) = stages_from_steps(&steps);
+        let (stages, engines) = stages_from_steps(&steps);
         assert_eq!(stages, STAGES.to_vec()); // all ignored -> default stages
-        assert_eq!(recognizer, None);
-        assert_eq!(inpainter, None);
+        assert_eq!(engines, Engines::default());
 
-        let (stages, recognizer, inpainter) = stages_from_steps(&[]);
+        let (stages, engines) = stages_from_steps(&[]);
         assert_eq!(stages, STAGES.to_vec());
-        assert_eq!(recognizer, None);
-        assert_eq!(inpainter, None);
+        assert_eq!(engines, Engines::default());
     }
 }

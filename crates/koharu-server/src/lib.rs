@@ -62,14 +62,17 @@ pub fn router(state: Arc<AppState>) -> Router {
                     "/projects/current",
                     put(projects::put_current_project).delete(projects::delete_current_project),
                 )
-                .route("/projects/current/export", post(export::export_current_project))
+                .route(
+                    "/projects/current/export",
+                    post(export::export_current_project),
+                )
                 .route("/pages", post(pages::create_pages))
                 .route("/pipelines", post(pipelines::start_pipeline))
+                .route("/operations", get(operations::list_operations))
                 .route(
-                    "/operations",
-                    get(operations::list_operations),
+                    "/llm/current",
+                    get(llm::get_current_llm).put(llm::put_current_llm),
                 )
-                .route("/llm/current", get(llm::get_current_llm).put(llm::put_current_llm))
                 .route(
                     "/config/providers/{provider_id}/secret",
                     put(config_routes::put_provider_secret),
@@ -116,9 +119,8 @@ pub async fn serve(options: Options) -> anyhow::Result<()> {
     // the desktop app acquires them at startup.
     let renderer = koharu_renderer::Renderer::get().clone();
     koharu_renderer::Gpu::get()?;
-    let pipeline = koharu_pipeline::Pipeline::new(koharu_config::get::<
-        koharu_pipeline::PipelineConfig,
-    >()?);
+    let pipeline =
+        koharu_pipeline::Pipeline::new(koharu_config::get::<koharu_pipeline::PipelineConfig>()?);
     let library = match &options.projects {
         Some(root) => ProjectLibrary::with_root(root.clone())?,
         None => ProjectLibrary::new()?,

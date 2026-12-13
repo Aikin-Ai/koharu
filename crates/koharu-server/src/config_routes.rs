@@ -29,22 +29,20 @@ pub async fn put_provider_secret(
 ) -> ApiResult<StatusCode> {
     let vendor = vendor.trim().to_owned();
     if !VENDORS.contains(&vendor.as_str()) {
-        return Err(ApiError::bad_request(format!("unknown provider {vendor:?}")));
+        return Err(ApiError::bad_request(format!(
+            "unknown provider {vendor:?}"
+        )));
     }
     if let Some(api_key) = &request.api_key {
         let api_key = api_key.trim().to_owned();
-        let key_vendor = vendor.clone();
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            if api_key.is_empty() {
-                koharu_config::secrets::delete(&key_vendor)?;
-            } else {
-                koharu_config::secrets::set(&key_vendor, &SecretString::from(api_key))?;
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|error| ApiError::internal(anyhow::anyhow!(error)))?
-        .map_err(|error| ApiError::internal(error))?;
+        // `secrets` takes its own blocking thread, and the keyring it asks may
+        // wait on the user unlocking it.
+        let stored = if api_key.is_empty() {
+            koharu_config::secrets::delete(&vendor).await
+        } else {
+            koharu_config::secrets::set(&vendor, SecretString::from(api_key)).await
+        };
+        stored.map_err(|error| ApiError::internal(anyhow::anyhow!(error)))?;
     }
     if let Some(base_url) = &request.base_url {
         let parsed = Url::parse(base_url.trim())
@@ -52,10 +50,13 @@ pub async fn put_provider_secret(
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
             koharu_config::update::<koharu_llm::Providers>(|providers| {
                 let existing = providers.0.get(&vendor).cloned().unwrap_or_default();
-                providers.0.insert(vendor.clone(), Endpoint {
-                    base_url: Some(parsed.clone()),
-                    ..existing
-                });
+                providers.0.insert(
+                    vendor.clone(),
+                    Endpoint {
+                        base_url: Some(parsed.clone()),
+                        ..existing
+                    },
+                );
             })?;
             Ok(())
         })

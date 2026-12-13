@@ -8,12 +8,8 @@
 
 use std::sync::Arc;
 
-use axum::{
-    Json,
-    extract::State,
-    http::StatusCode,
-};
-use koharu_llm::VENDORS;
+use axum::{Json, extract::State, http::StatusCode};
+use koharu_llm::{KOHARU, VENDORS};
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, ApiResult, AppState};
@@ -71,9 +67,7 @@ impl LlmRegistry {
 // ---------------------------------------------------------------------------
 // GET /llm/current
 // ---------------------------------------------------------------------------
-pub async fn get_current_llm(
-    State(app): State<Arc<AppState>>,
-) -> ApiResult<Json<LlmState>> {
+pub async fn get_current_llm(State(app): State<Arc<AppState>>) -> ApiResult<Json<LlmState>> {
     Ok(Json(LlmState {
         status: match app.llm.target() {
             Some(_) => LlmStateStatus::Ready,
@@ -92,7 +86,9 @@ pub async fn put_current_llm(
     Json(request): Json<LlmLoadRequest>,
 ) -> ApiResult<StatusCode> {
     let provider_id = request.target.provider_id.trim().to_owned();
-    if !VENDORS.contains(&provider_id.as_str()) {
+    // Koharu's own GGUF models are a vendor of theirs, with no key and no
+    // server; `koharu/index-translate-9b` selects one.
+    if provider_id != KOHARU && !VENDORS.contains(&provider_id.as_str()) {
         return Err(ApiError::bad_request(format!(
             "unknown LLM provider {provider_id:?}"
         )));

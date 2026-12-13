@@ -8,11 +8,7 @@
 use std::{path::PathBuf, time::UNIX_EPOCH};
 
 use anyhow::Context as _;
-use axum::{
-    Json,
-    extract::State,
-    http::StatusCode,
-};
+use axum::{Json, extract::State, http::StatusCode};
 use koharu_scene::{EXTENSION, Meta, Session};
 use serde::{Deserialize, Serialize};
 
@@ -173,8 +169,6 @@ impl ProjectLibrary {
             session: std::sync::Arc::new(parking_lot::Mutex::new(session)),
         })
     }
-
-
 }
 
 /// Project names are file stems: reject anything unsafe on Windows.
@@ -189,7 +183,11 @@ fn validate_project_name(name: &str) -> ApiResult<String> {
         ));
     }
     if name.chars().any(|character| {
-        character.is_control() || matches!(character, '<' | '>' | ':' | '"' | '/' | '\\' | '?' | '*' | '|')
+        character.is_control()
+            || matches!(
+                character,
+                '<' | '>' | ':' | '"' | '/' | '\\' | '?' | '*' | '|'
+            )
     }) {
         return Err(ApiError::bad_request(
             "the project name must not contain path separators or control characters",
@@ -284,5 +282,3 @@ fn file_ms(path: &std::path::Path) -> u64 {
         .try_into()
         .unwrap_or(u64::MAX)
 }
-
-

@@ -75,11 +75,15 @@ impl OperationRegistry {
 
     #[must_use]
     pub fn progress_snapshot(&self, id: &str) -> (usize, usize) {
-        self
-            .operations
+        self.operations
             .lock()
             .get(id)
-            .map(|operation| (operation.completed.unwrap_or(0), operation.total.unwrap_or(0)))
+            .map(|operation| {
+                (
+                    operation.completed.unwrap_or(0),
+                    operation.total.unwrap_or(0),
+                )
+            })
             .unwrap_or((0, 0))
     }
 

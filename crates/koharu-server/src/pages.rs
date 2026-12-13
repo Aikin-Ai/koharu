@@ -4,7 +4,8 @@
 //!   Field `replace` (`"true"`) clears the project's existing pages first.
 //!   Field `file` (repeatable) carries images.
 //!   Each image becomes a page whose size is the image's and whose background
-//!   is the imported file, exactly like the desktop app's import.
+//!   is the imported file, named after the file, exactly like the desktop
+//!   app's import.
 
 use std::io::Cursor;
 
@@ -24,12 +25,18 @@ pub struct CreatePagesResponse {
     pub pages: Vec<PageId>,
 }
 
+/// The name a page takes from the file it was made from: its stem, as the
+/// desktop app's import gives it. A browser may send a whole path.
+fn page_name(file: &str) -> Option<String> {
+    let name = file.rsplit(['/', '\\']).next()?;
+    let stem = std::path::Path::new(name).file_stem()?.to_string_lossy();
+    (!stem.trim().is_empty()).then(|| stem.trim().to_owned())
+}
+
 fn decode_dimensions(bytes: &[u8], index: usize) -> ApiResult<()> {
     let reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|error| {
-            ApiError::bad_request(format!("could not read an image: {error}"))
-        })?;
+        .map_err(|error| ApiError::bad_request(format!("could not read an image: {error}")))?;
     reader
         .format()
         .context("the uploaded file is not a supported image format")
@@ -53,7 +60,7 @@ pub async fn create_pages(
     mut multipart: Multipart,
 ) -> ApiResult<Json<CreatePagesResponse>> {
     let mut replace = false;
-    let mut uploads: Vec<Vec<u8>> = Vec::new();
+    let mut uploads: Vec<(Vec<u8>, Option<String>)> = Vec::new();
     while let Some(field) = multipart
         .next_field()
         .await
@@ -61,18 +68,18 @@ pub async fn create_pages(
     {
         match field.name() {
             Some("replace") => {
-                let value = field
-                    .text()
-                    .await
-                    .map_err(|error| ApiError::bad_request(format!("invalid `replace`: {error}")))?;
+                let value = field.text().await.map_err(|error| {
+                    ApiError::bad_request(format!("invalid `replace`: {error}"))
+                })?;
                 replace = value.eq_ignore_ascii_case("true");
             }
             Some("file") => {
+                let name = field.file_name().and_then(page_name);
                 let bytes = field
                     .bytes()
                     .await
                     .map_err(|error| ApiError::bad_request(format!("invalid upload: {error}")))?;
-                uploads.push(bytes.to_vec());
+                uploads.push((bytes.to_vec(), name));
             }
             _ => {}
         }
@@ -80,7 +87,7 @@ pub async fn create_pages(
     if uploads.is_empty() {
         return Err(ApiError::bad_request("no image files were uploaded"));
     }
-    for (index, bytes) in uploads.iter().enumerate() {
+    for (index, (bytes, _)) in uploads.iter().enumerate() {
         decode_dimensions(bytes, index)?;
     }
 
@@ -103,11 +110,13 @@ pub async fn create_pages(
         let mut ops = Vec::with_capacity(uploads.len() * 2 + existing.len());
         if replace {
             for page in &existing {
-                ops.push(Op::RemovePage { page: (*page).into() });
+                ops.push(Op::RemovePage {
+                    page: (*page).into(),
+                });
             }
         }
         let mut index = if replace { 0 } else { existing.len() };
-        for bytes in &uploads {
+        for (bytes, name) in &uploads {
             ops.push(Op::AddFile {
                 bytes: bytes.clone(),
             });
@@ -116,6 +125,8 @@ pub async fn create_pages(
                 index,
                 size: None,
                 background: Some(Hash::of(bytes)),
+                region: None,
+                name: name.clone(),
             });
             index += 1;
         }
