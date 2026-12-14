@@ -18,6 +18,8 @@ axum.workspace = true
 clap.workspace = true
 dirs.workspace = true
 image.workspace = true
+avif-decode = { workspace = true }
+bytemuck.workspace = true
 koharu-config.workspace = true
 koharu-llm.workspace = true
 koharu-pipeline.workspace = true

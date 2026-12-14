@@ -6052,7 +6052,9 @@ name = "koharu-server"
 version = "0.122.3"
 dependencies = [
  "anyhow",
+ "avif-decode",
  "axum",
+ "bytemuck",
  "clap",
  "dirs 7.0.0",
  "image",

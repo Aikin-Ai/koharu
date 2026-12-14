@@ -10,6 +10,7 @@
 use std::io::Cursor;
 
 use anyhow::Context as _;
+use avif_decode::Image as Avif;
 use axum::{
     Json,
     extract::{Multipart, State},
@@ -52,6 +53,43 @@ fn decode_dimensions(bytes: &[u8], index: usize) -> ApiResult<()> {
     Ok(())
 }
 
+/// Rows of pixels as `image` lays them out: their samples, no padding.
+fn samples<'a, P: bytemuck::Pod, S: bytemuck::Pod>(rows: impl Iterator<Item = &'a [P]>) -> Vec<S> {
+    rows.flat_map(|row| bytemuck::cast_slice::<P, S>(row).iter().copied())
+        .collect()
+}
+
+fn buf<'a, C: image::Pixel<Subpixel = S>, P: bytemuck::Pod, S: bytemuck::Pod>(
+    rows: impl Iterator<Item = &'a [P]>,
+    width: usize,
+    height: usize,
+) -> ApiResult<image::ImageBuffer<C, Vec<S>>> {
+    image::ImageBuffer::from_raw(width as u32, height as u32, samples(rows))
+        .ok_or_else(|| ApiError::bad_request("AVIF pixel buffer mismatch"))
+}
+
+/// The `image` crate has no AVIF decoder, so decode AVIF with avif-decode
+/// (as the desktop app does) and re-encode as PNG, keeping stored pages and
+/// every downstream step on one format.
+fn avif_to_png(bytes: &[u8]) -> ApiResult<Vec<u8>> {
+    let image = avif_decode::Decoder::from_avif(bytes)
+        .and_then(avif_decode::Decoder::to_image)
+        .map_err(|error| ApiError::bad_request(format!("could not decode AVIF: {error}")))?;
+    let decoded = match &image {
+        Avif::Rgb8(i) => image::DynamicImage::ImageRgb8(buf(i.rows(), i.width(), i.height())?),
+        Avif::Rgb16(i) => image::DynamicImage::ImageRgb16(buf(i.rows(), i.width(), i.height())?),
+        Avif::Rgba8(i) => image::DynamicImage::ImageRgba8(buf(i.rows(), i.width(), i.height())?),
+        Avif::Rgba16(i) => image::DynamicImage::ImageRgba16(buf(i.rows(), i.width(), i.height())?),
+        Avif::Gray8(i) => image::DynamicImage::ImageLuma8(buf(i.rows(), i.width(), i.height())?),
+        Avif::Gray16(i) => image::DynamicImage::ImageLuma16(buf(i.rows(), i.width(), i.height())?),
+    };
+    let mut png = Vec::new();
+    decoded
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|error| ApiError::bad_request(format!("could not encode AVIF as PNG: {error}")))?;
+    Ok(png)
+}
+
 // ---------------------------------------------------------------------------
 // POST /pages — create pages from uploaded image files
 // ---------------------------------------------------------------------------
@@ -79,7 +117,16 @@ pub async fn create_pages(
                     .bytes()
                     .await
                     .map_err(|error| ApiError::bad_request(format!("invalid upload: {error}")))?;
-                uploads.push((bytes.to_vec(), name));
+                let mut bytes = bytes.to_vec();
+                let is_avif = image::ImageReader::new(Cursor::new(&bytes))
+                    .with_guessed_format()
+                    .ok()
+                    .and_then(|reader| reader.format())
+                    == Some(image::ImageFormat::Avif);
+                if is_avif {
+                    bytes = avif_to_png(&bytes)?;
+                }
+                uploads.push((bytes, name));
             }
             _ => {}
         }
