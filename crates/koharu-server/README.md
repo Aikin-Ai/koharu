@@ -30,7 +30,7 @@ All paths below are under `/api/v1`.
 | POST | `/projects/current/export` | `{ format: "rendered" }` → PNG, or ZIP of PNGs for multi-page projects |
 | POST | `/pages` | multipart: `file` (repeatable) + `replace` (`"true"` to clear existing pages) → `{ pages: [id] }` |
 | GET | `/operations` | `{ operations: [{ id, kind, status, error?, completed?, total? }] }`; statuses: `running`, `completed`, `completedWithErrors`, `cancelled`, `failed` |
-| POST | `/pipelines` | start a run `{ steps: [...], pages?, systemPrompt?, targetLanguage? }` → `{ operationId }` |
+| POST | `/pipelines` | start a run `{ steps: [...], pages?, systemPrompt?, targetLanguage?, vision? }` → `{ operationId }` |
 | GET | `/llm/current` | `{ status: "ready" \| "empty", target?, error? }` |
 | PUT | `/llm/current` | select the translation model `{ target: { providerId, modelId } }` → `204` |
 | PUT | `/config/providers/{vendor}/secret` | `{ apiKey? }` (empty string removes it) and/or `{ baseUrl? }` → `204` |
@@ -52,8 +52,9 @@ translation:
 
 Unrecognized ids are logged and ignored; an empty `steps` list runs all four
 stages. Rendering happens at export time, so renderer and upscaler ids are
-not stages. `systemPrompt` and `targetLanguage` are applied to the shared
-pipeline configuration (and persisted), exactly like the desktop preferences.
+not stages. `systemPrompt`, `targetLanguage`, and `vision` are applied to the
+shared pipeline configuration (and persisted), exactly like the desktop
+preferences.
 
 The operation id is the pipeline's own run id; progress counts page-stage
 events.

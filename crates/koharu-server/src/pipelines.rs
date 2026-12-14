@@ -30,6 +30,10 @@ pub struct StartPipelineRequest {
     pub system_prompt: Option<String>,
     #[serde(default)]
     pub target_language: Option<String>,
+    /// Whether the translation stage shows the model the page image beside
+    /// its texts, as the desktop application's vision toggle does.
+    #[serde(default)]
+    pub vision: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -162,6 +166,9 @@ async fn apply_overrides(
         }
         if let Some(target) = target {
             config.translator.target = target;
+        }
+        if let Some(vision) = request.vision {
+            config.translator.vision = vision;
         }
         if let Some(model) = engines.detector {
             config.detector.model = model;
