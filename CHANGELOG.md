@@ -1,3 +1,57 @@
+## [0.122.3](https://github.com/koharu-rs/koharu/compare/0.122.2..0.122.3) - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- *(canvas)* Run only detection in a text block box and add the box where it finds none - ([be2aa3b](https://github.com/koharu-rs/koharu/commit/be2aa3b3ebbc3bd69b266129cb467d19e27ee95d))
+
+## [0.122.2](https://github.com/koharu-rs/koharu/compare/0.122.1..0.122.2) - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- *(canvas)* Run detection and the other stages in a text block box - ([8234d3a](https://github.com/koharu-rs/koharu/commit/8234d3a43a87036ae78ef02043ec4d68537cad8f))
+
+## [0.122.1](https://github.com/koharu-rs/koharu/compare/0.122.0..0.122.1) - 2026-12-14
+
+### ⚡ Performance
+
+- *(gallery)* Download pages concurrently and reopen existing projects as-is - ([efebacd](https://github.com/koharu-rs/koharu/commit/efebacdd2a19ef152e63729329e9f261d170e639))
+
+## [0.122.0](https://github.com/koharu-rs/koharu/compare/0.121.6..0.122.0) - 2026-12-14
+
+### ⛰️  Features
+
+- *(export)* Write JPEG XL pages - ([ef4599e](https://github.com/koharu-rs/koharu/commit/ef4599e3177125432831bc16674fd6f5326fe2b9))
+- *(export)* Write AVIF pages - ([5996894](https://github.com/koharu-rs/koharu/commit/5996894eddb0842035538abbf699b07634d25598))
+- *(import)* Open AVIF and JPEG XL pages - ([391480d](https://github.com/koharu-rs/koharu/commit/391480d5049726c7991cbac3b3e59875c2593332))
+
+### 📚 Documentation
+
+- Fold OCR into the detection feature - ([b3663a1](https://github.com/koharu-rs/koharu/commit/b3663a1f33b129f9c8483df0fa6c652c474f0e92))
+- Fold pens and ICC into the canvas and projects features - ([71c9158](https://github.com/koharu-rs/koharu/commit/71c91586e47de98d44e5418adba347450bf6586b))
+- List pen support and ICC color management - ([e3d1d4d](https://github.com/koharu-rs/koharu/commit/e3d1d4d8a3b38127667c8e170766683749f4c665))
+- List AVIF and JPEG XL, the gallery and the reader, and the CMake and NASM builds need - ([dca6e79](https://github.com/koharu-rs/koharu/commit/dca6e797293243bae550ef998f40fff926bbe254))
+
+## [0.121.6](https://github.com/koharu-rs/koharu/compare/0.121.5..0.121.6) - 2026-12-14
+
+### 🐛 Bug Fixes
+
+- *(pipeline)* Write the translation history's answers in the one-line layout the local grammar allows - ([847ffa1](https://github.com/koharu-rs/koharu/commit/847ffa14b566c167722e2b6f93f277fc0972fcf6))
+
+### 🚜 Refactor
+
+- *(pipeline)* Move the translation history's answer writer from koharu-llm into the translate stage - ([25f2d13](https://github.com/koharu-rs/koharu/commit/25f2d135e33e143401ce05fa6069b71e610928b8))
+
+## [0.121.5](https://github.com/koharu-rs/koharu/compare/0.121.4..0.121.5) - 2026-12-13
+
+### 🐛 Bug Fixes
+
+- *(diffusion)* Load stable-diffusion.cpp master-1236 - ([2f2a0bd](https://github.com/koharu-rs/koharu/commit/2f2a0bd2c6d15e1dfcf6e74ce6d66e333c532db1))
+- *(llama)* Load llama.cpp b13171 - ([9be3e86](https://github.com/koharu-rs/koharu/commit/9be3e86612aa4a8b408a8bd0351df3adc4c5c443))
+
+### 🚜 Refactor
+
+- *(llama)* Sync koharu-llama with llama-cpp-rs at 7c1275b - ([ac42391](https://github.com/koharu-rs/koharu/commit/ac42391c764308c53a546a5d2e5832668f5078c9))
+
 ## [0.121.4](https://github.com/koharu-rs/koharu/compare/0.121.3..0.121.4) - 2026-12-13
 
 ### 🐛 Bug Fixes

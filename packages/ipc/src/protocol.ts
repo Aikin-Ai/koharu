@@ -538,8 +538,8 @@ export type Image = {
 }
 
 /**
- *  How a flattened page is written: PNG's without loss, JPEG's and WebP's at
- *  a quality from 1 to 100.
+ *  How a flattened page is written: PNG's without loss, the others at a
+ *  quality from 1 to 100, where JPEG XL's 100 is lossless.
  */
 export type ImageFormat =
   | 'png'
@@ -547,12 +547,22 @@ export type ImageFormat =
       jpeg: {
         quality: number
       }
-    } & { webp?: never })
+    } & { avif?: never; jxl?: never; webp?: never })
   | ({
       webp: {
         quality: number
       }
-    } & { jpeg?: never })
+    } & { avif?: never; jpeg?: never; jxl?: never })
+  | ({
+      avif: {
+        quality: number
+      }
+    } & { jpeg?: never; jxl?: never; webp?: never })
+  | ({
+      jxl: {
+        quality: number
+      }
+    } & { avif?: never; jpeg?: never; webp?: never })
 
 export type ImportSource =
   | 'files'
@@ -1326,9 +1336,9 @@ export type Stroke = {
 export type Target =
   /**  Every page. */
   | 'project'
-  | ({ pages: PageId[] } & { area?: never; blocks?: never })
+  | ({ pages: PageId[] } & { area?: never; blocks?: never; region?: never })
   /**  Recognition, inpainting, or translation on blocks. */
-  | ({ blocks: LayerId[] } & { area?: never; pages?: never })
+  | ({ blocks: LayerId[] } & { area?: never; pages?: never; region?: never })
   /**
    *  Inpainting only, onto `layer`, a raster or a block's clean-up, whose
    *  mask opens there, or a new raster layer limited by a layer mask to the
@@ -1343,7 +1353,17 @@ export type Target =
         prompt: string | null
         layer: LayerId | null
       }
-    } & { blocks?: never; pages?: never })
+    } & { blocks?: never; pages?: never; region?: never })
+  /**
+   *  Detection only, in the box the text block tool drew on a page. Only
+   *  the canvas draws one, so the agent's tools leave it out.
+   */
+  | ({
+      region: {
+        page: PageId
+        rect: Rect
+      }
+    } & { area?: never; blocks?: never; pages?: never })
 
 /**
  *  Styled text in a frame. `content` is set when its layer is added; after
@@ -1402,7 +1422,10 @@ export type Tool =
    */
   | 'magic_wand'
   | 'text'
-  /**  Draws a text block, for a text detection missed. */
+  /**
+   *  Draws a box over a text detection missed: detection runs in it again,
+   *  and where it finds none, the box is an empty block.
+   */
   | 'block'
   | 'draw'
   | 'eraser'
