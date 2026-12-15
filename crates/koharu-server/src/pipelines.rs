@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use axum::{Json, extract::State};
+use koharu_llm::rig::completion::Reasoning;
 use koharu_pipeline::{Detector, Event, Inpainter, Outcome, Recognizer, Request, Stage, Target};
 use koharu_scene::{LanguageIdentifier, PageId};
 use serde::{Deserialize, Serialize};
@@ -170,6 +171,8 @@ async fn apply_overrides(
         if let Some(vision) = request.vision {
             config.translator.vision = vision;
         }
+        // The server's runs answer from the schema alone: no thinking.
+        config.translator.reasoning = Some(Reasoning::Off);
         if let Some(model) = engines.detector {
             config.detector.model = model;
         }
