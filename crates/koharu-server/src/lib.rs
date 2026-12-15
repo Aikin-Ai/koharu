@@ -15,6 +15,7 @@ mod operations;
 mod pages;
 mod pipelines;
 mod projects;
+mod upscale;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -43,6 +44,8 @@ pub struct AppState {
     pub operations: Arc<operations::OperationRegistry>,
     pub llm: Arc<llm::LlmRegistry>,
     pub renderer: koharu_renderer::Renderer,
+    /// The upscaler, loaded on the first `/upscale` request.
+    pub upscaler: tokio::sync::OnceCell<std::sync::Arc<koharu_upscaler::Upscaler>>,
 }
 
 /// Multipart page uploads carry full-resolution manga scans.
@@ -51,6 +54,8 @@ const MAX_BODY_SIZE: usize = 1024 * 1024 * 1024;
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
+        // The extension upscales through the same server.
+        .route("/upscale", post(upscale::upscale))
         .nest(
             "/api/v1",
             Router::new()
@@ -133,6 +138,7 @@ pub async fn serve(options: Options) -> anyhow::Result<()> {
         operations: Arc::new(operations::OperationRegistry::default()),
         llm: Arc::new(llm::LlmRegistry::default()),
         renderer,
+        upscaler: tokio::sync::OnceCell::new(),
     });
 
     let listener = tokio::net::TcpListener::bind((options.host.as_str(), options.port)).await?;

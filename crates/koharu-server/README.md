@@ -23,6 +23,7 @@ All paths below are under `/api/v1`.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | liveness (outside `/api/v1`) |
+| POST | `/upscale` | multipart: `files` → the image upscaled 2× as PNG (outside `/api/v1`) |
 | GET | `/projects` | list projects `{ projects: [{ id, name, path, updatedAtMs }] }` |
 | POST | `/projects` | create `{ name }` → `201` |
 | PUT | `/projects/current` | open `{ id }` |

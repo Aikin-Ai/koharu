@@ -38,6 +38,7 @@ koharu-scene = { path = "crates/koharu-scene" }
 koharu-sentry = { path = "crates/koharu-sentry" }
 koharu-torch = { path = "crates/koharu-torch" }
 koharu-torch-sys = { path = "crates/koharu-torch-sys" }
+koharu-upscaler = { path = "crates/koharu-upscaler" }
 
 # external dependencies
 ab_glyph = "0.2.32"

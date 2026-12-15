@@ -6064,6 +6064,7 @@ dependencies = [
  "koharu-renderer",
  "koharu-runtime",
  "koharu-scene",
+ "koharu-upscaler",
  "parking_lot 0.13.0",
  "sanitize-filename",
  "serde",
@@ -6096,6 +6097,18 @@ version = "0.122.3"
 dependencies = [
  "koharu-bindgen",
  "libloading 0.9.1",
+]
+
+[[package]]
+name = "koharu-upscaler"
+version = "0.122.3"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "image",
+ "koharu-runtime",
+ "koharu-torch",
+ "safetensors",
 ]
 
 [[package]]

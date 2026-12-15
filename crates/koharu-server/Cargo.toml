@@ -26,6 +26,7 @@ koharu-pipeline.workspace = true
 koharu-renderer.workspace = true
 koharu-runtime.workspace = true
 koharu-scene.workspace = true
+koharu-upscaler.workspace = true
 parking_lot.workspace = true
 sanitize-filename.workspace = true
 serde.workspace = true
